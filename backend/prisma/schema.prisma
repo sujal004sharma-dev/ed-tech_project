@@ -1,0 +1,350 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== ENUMS ====================
+
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+enum MaterialType {
+  PDF
+  VIDEO
+  QUIZ
+}
+
+enum ProductType {
+  CHAPTER
+  SUBJECT_PACK
+  MONTHLY_PASS
+  ANNUAL_PASS
+  BUNDLE
+}
+
+enum DiscountType {
+  FLAT
+  PERCENT
+}
+
+enum OrderStatus {
+  CREATED
+  PENDING
+  PAID
+  FAILED
+}
+
+enum PaymentStatus {
+  INITIATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+}
+
+enum EntitlementScope {
+  CHAPTER
+  SUBJECT
+  CLASS
+}
+
+enum EntitlementSource {
+  PURCHASE
+  ADMIN_GRANT
+  FREE_SAMPLE
+}
+
+// ==================== AUTH ====================
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String?  @unique
+  phone        String?  @unique
+  passwordHash String?  @map("password_hash")
+  role         Role     @default(STUDENT)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  orders              Order[]
+  entitlements        Entitlement[] @relation("UserEntitlements")
+  grantedEntitlements Entitlement[] @relation("GrantedByAdmin")
+
+  @@map("users")
+}
+
+model OtpCode {
+  id        String   @id @default(cuid())
+  phone     String
+  code      String
+  expiresAt DateTime @map("expires_at")
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([phone, used])
+  @@map("otp_codes")
+}
+
+// ==================== CATALOGUE ====================
+
+model Board {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  slug      String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+
+  classes Class[]
+
+  @@map("boards")
+}
+
+model Class {
+  id        String   @id @default(cuid())
+  boardId   String   @map("board_id")
+  name      String
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  board        Board         @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  subjects     Subject[]
+  products     Product[]
+  entitlements Entitlement[]
+
+  @@unique([boardId, name])
+  @@map("classes")
+}
+
+model Subject {
+  id        String   @id @default(cuid())
+  classId   String   @map("class_id")
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  class        Class         @relation(fields: [classId], references: [id], onDelete: Cascade)
+  chapters     Chapter[]
+  products     Product[]
+  bundleItems  BundleItem[]
+  entitlements Entitlement[]
+
+  @@unique([classId, name])
+  @@map("subjects")
+}
+
+model Chapter {
+  id            String   @id @default(cuid())
+  subjectId     String   @map("subject_id")
+  title         String
+  description   String?
+  chapterNumber Int      @map("chapter_number")
+  isFree        Boolean  @default(false) @map("is_free")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  subject      Subject       @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  materials    Material[]
+  products     Product[]
+  bundleItems  BundleItem[]
+  entitlements Entitlement[]
+
+  @@unique([subjectId, chapterNumber])
+  @@map("chapters")
+}
+
+model Material {
+  id          String       @id @default(cuid())
+  chapterId   String       @map("chapter_id")
+  title       String
+  type        MaterialType @default(PDF)
+  filePath    String?      @map("file_path")
+  fileName    String?      @map("file_name")
+  mimeType    String?      @map("mime_type")
+  sizeBytes   Int?         @map("size_bytes")
+  externalUrl String?      @map("external_url")
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@map("materials")
+}
+
+// ==================== PRODUCTS & PRICING ====================
+
+model Product {
+  id          String      @id @default(cuid())
+  title       String
+  description String?
+  type        ProductType
+  chapterId   String?     @map("chapter_id")
+  subjectId   String?     @map("subject_id")
+  classId     String?     @map("class_id")
+  accessDays  Int?        @map("access_days") // null = Lifetime, 30 = Monthly, 365 = Annual
+  isActive    Boolean     @default(true) @map("is_active")
+  createdAt   DateTime    @default(now()) @map("created_at")
+
+  chapter     Chapter?     @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  subject     Subject?     @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  class       Class?       @relation(fields: [classId], references: [id], onDelete: Cascade)
+  prices      Price[]
+  bundleItems BundleItem[]
+  orderItems  OrderItem[]
+
+  @@map("products")
+}
+
+model BundleItem {
+  id        String  @id @default(cuid())
+  productId String  @map("product_id")
+  chapterId String? @map("chapter_id")
+  subjectId String? @map("subject_id")
+
+  product Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  chapter Chapter? @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  subject Subject? @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@map("bundle_items")
+}
+
+model Price {
+  id          String   @id @default(cuid())
+  productId   String   @map("product_id")
+  amountPaise Int      @map("amount_paise") // Inclusive of 18% GST
+  currency    String   @default("INR")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, isActive])
+  @@map("prices")
+}
+
+model Coupon {
+  id            String       @id @default(cuid())
+  code          String       @unique
+  discountType  DiscountType @map("discount_type")
+  discountValue Int          @map("discount_value") // Paise if FLAT, 1-100 if PERCENT
+  maxUses       Int?         @map("max_uses")
+  usedCount     Int          @default(0) @map("used_count")
+  expiresAt     DateTime?    @map("expires_at")
+  isActive      Boolean      @default(true) @map("is_active")
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  orders Order[]
+
+  @@map("coupons")
+}
+
+// ==================== ORDERS & PAYMENTS ====================
+
+model Order {
+  id                  String      @id @default(cuid())
+  userId              String      @map("user_id")
+  razorpayOrderId     String?     @unique @map("razorpay_order_id")
+  status              OrderStatus @default(CREATED)
+  subtotalPaise       Int         @map("subtotal_paise")
+  upgradeCreditPaise  Int         @default(0) @map("upgrade_credit_paise")
+  couponDiscountPaise Int         @default(0) @map("coupon_discount_paise")
+  totalPaise          Int         @map("total_paise")
+  taxablePaise        Int         @map("taxable_paise")
+  gstPaise            Int         @map("gst_paise")
+  couponId            String?     @map("coupon_id")
+  couponCode          String?     @map("coupon_code")
+  paidAt              DateTime?   @map("paid_at")
+  createdAt           DateTime    @default(now()) @map("created_at")
+  updatedAt           DateTime    @updatedAt @map("updated_at")
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  coupon       Coupon?       @relation(fields: [couponId], references: [id])
+  items        OrderItem[]
+  payments     Payment[]
+  entitlements Entitlement[]
+
+  @@index([userId, status])
+  @@map("orders")
+}
+
+model OrderItem {
+  id                 String      @id @default(cuid())
+  orderId            String      @map("order_id")
+  productId          String      @map("product_id")
+  productTitle       String      @map("product_title")
+  productType        ProductType @map("product_type")
+  listPricePaise     Int         @map("list_price_paise")
+  upgradeCreditPaise Int         @default(0) @map("upgrade_credit_paise")
+  finalPricePaise    Int         @map("final_price_paise")
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@map("order_items")
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  orderId           String        @map("order_id")
+  razorpayOrderId   String        @map("razorpay_order_id")
+  razorpayPaymentId String?       @unique @map("razorpay_payment_id")
+  razorpaySignature String?       @map("razorpay_signature")
+  amountPaise       Int           @map("amount_paise")
+  method            String?
+  status            PaymentStatus @default(INITIATED)
+  errorCode         String?       @map("error_code")
+  errorDescription  String?       @map("error_description")
+  rawPayload        Json?         @map("raw_payload")
+  createdAt         DateTime      @default(now()) @map("created_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("payments")
+}
+
+model WebhookEvent {
+  id                String    @id @default(cuid())
+  razorpayEventId   String    @unique @map("razorpay_event_id")
+  eventType         String    @map("event_type")
+  razorpayOrderId   String?   @map("razorpay_order_id")
+  razorpayPaymentId String?   @map("razorpay_payment_id")
+  signature         String
+  payload           Json
+  processed         Boolean   @default(false)
+  processedAt       DateTime? @map("processed_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  @@index([razorpayOrderId])
+  @@map("webhook_events")
+}
+
+// ==================== ACCESS CONTROL ====================
+
+model Entitlement {
+  id          String            @id @default(cuid())
+  userId      String            @map("user_id")
+  scopeType   EntitlementScope  @map("scope_type")
+  chapterId   String?           @map("chapter_id")
+  subjectId   String?           @map("subject_id")
+  classId     String?           @map("class_id")
+  source      EntitlementSource @default(PURCHASE)
+  orderId     String?           @map("order_id")
+  paidPaise   Int               @default(0) @map("paid_paise")
+  expiresAt   DateTime?         @map("expires_at")
+  revokedAt   DateTime?         @map("revoked_at")
+  reason      String?
+  grantedById String?           @map("granted_by_id")
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+
+  user      User     @relation("UserEntitlements", fields: [userId], references: [id], onDelete: Cascade)
+  grantedBy User?    @relation("GrantedByAdmin", fields: [grantedById], references: [id])
+  order     Order?   @relation(fields: [orderId], references: [id])
+  chapter   Chapter? @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  subject   Subject? @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  class     Class?   @relation(fields: [classId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@map("entitlements")
+}
