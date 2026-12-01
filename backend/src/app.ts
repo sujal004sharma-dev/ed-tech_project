@@ -4,6 +4,9 @@ import cookieParser from 'cookie-parser';
 import { env } from './config/env';
 import { prisma } from './lib/prisma';
 import authRoutes from './routes/auth';
+import catalogueRoutes from './routes/catalogue';
+import materialRoutes from './routes/materials';
+import libraryRoutes from './routes/library';
 
 export const app = express();
 
@@ -29,3 +32,6 @@ app.get('/api/health', async (_req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/catalogue', catalogueRoutes);
+app.use('/api/materials', materialRoutes);
+app.use('/api/library', libraryRoutes);
