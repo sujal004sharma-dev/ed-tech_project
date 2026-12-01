@@ -7,6 +7,9 @@ import authRoutes from './routes/auth';
 import catalogueRoutes from './routes/catalogue';
 import materialRoutes from './routes/materials';
 import libraryRoutes from './routes/library';
+import orderRoutes from './routes/orders';
+import webhookRoutes from './routes/webhooks';
+import adminRoutes from './routes/admin';
 
 export const app = express();
 
@@ -17,7 +20,8 @@ app.use(
     })
 );
 
-// NOTE: Razorpay webhook route will be mounted here BEFORE express.json()
+// IMPORTANT: Webhook MUST receive raw Buffer BEFORE express.json() parses body
+app.use('/api/webhooks', express.raw({ type: 'application/json' }), webhookRoutes);
 
 app.use(express.json());
 app.use(cookieParser());
@@ -35,3 +39,5 @@ app.use('/api/auth', authRoutes);
 app.use('/api/catalogue', catalogueRoutes);
 app.use('/api/materials', materialRoutes);
 app.use('/api/library', libraryRoutes);
+app.use('/api/orders', orderRoutes);
+app.use('/api/admin', adminRoutes);
